@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ระบบคำนวณหอพัก</title>
+<style>
+  body { font-family: sans-serif; margin:0; background:#f6f8fb; }
+  header { background:#2563eb; color:white; padding:12px; display:flex; justify-content:space-between; }
+  nav button { margin-right:6px; padding:6px 12px; border:0; border-radius:6px; cursor:pointer; }
+  nav button:hover { background:#1e40af; color:white; }
+  .container { padding:20px; }
+  section { display:none; }
+  section.active { display:block; }
+  .card { background:#fff; padding:12px; margin:10px 0; border-radius:8px; box-shadow:0 1px 4px rgba(0,0,0,0.1); }
+  input, select { padding:6px; margin:4px 0; width:100%; border:1px solid #ddd; border-radius:6px; }
+  button.action { background:#2563eb; color:white; padding:6px 10px; border:0; border-radius:6px; cursor:pointer; }
+  button.danger { background:#dc2626; color:white; }
+</style>
+</head>
+<body>
+
+<header>
+  <div><b>🏠 ระบบคำนวณหอพัก</b></div>
+  <nav id="menu" style="display:none">
+    <button onclick="showPage('dashboard')">Dashboard</button>
+    <button onclick="showPage('rooms')">Rooms</button>
+    <button onclick="showPage('settings')">Settings</button>
+    <button onclick="logout()">Logout</button>
+  </nav>
+</header>
+
+<div class="container">
+
+  <!-- login page -->
+  <section id="login" class="active">
+    <h2>🔑 เข้าสู่ระบบ</h2>
+    <input id="username" placeholder="ชื่อผู้ใช้ (admin หรือ room101)">
+    <input id="password" type="password" placeholder="รหัสผ่าน">
+    <button class="action" onclick="login()">เข้าสู่ระบบ</button>
+  </section>
+
+  <!-- dashboard -->
+  <section id="dashboard">
+    <h2>📊 Dashboard</h2>
+    <div id="summary"></div>
+  </section>
+
+  <!-- rooms -->
+  <section id="rooms">
+    <h2>🏠 จัดการห้องพัก</h2>
+    <div id="roomForm" class="card" style="display:none">
+      <h4>เพิ่มห้องใหม่</h4>
+      <input id="roomNumber" placeholder="เลขห้อง">
+      <input id="tenantName" placeholder="ชื่อผู้เช่า">
+      <input id="water" type="number" placeholder="หน่วยน้ำ">
+      <input id="electric" type="number" placeholder="หน่วยไฟ">
+      <button class="action" onclick="addRoom()">บันทึกห้อง</button>
+    </div>
+    <h4>รายชื่อห้อง</h4>
+    <div id="roomList"></div>
+  </section>
+
+  <!-- settings -->
+  <section id="settings">
+    <h2>⚙️ ตั้งค่า</h2>
+    <label>ราคาค่าน้ำ (บาท/หน่วย)</label>
+    <input id="rateWater" type="number">
+    <label>ราคาค่าไฟ (บาท/หน่วย)</label>
+    <input id="rateElectric" type="number">
+    <button class="action" onclick="saveSettings()">บันทึกการตั้งค่า</button>
+  </section>
+
+</div>
+
+<script>
+  // เก็บผู้ใช้
+  const USERS = {
+    admin: { password:"1234", role:"admin" },
+    room101: { password:"101", role:"user", room:"101" },
+    room102: { password:"102", role:"user", room:"102" }
+  };
+
+  let currentUser = null;
+
+  function login(){
+    const u = document.getElementById("username").value;
+    const p = document.getElementById("password").value;
+    if(USERS[u] && USERS[u].password === p){
+      currentUser = USERS[u];
+      localStorage.setItem("currentUser", JSON.stringify({u, ...currentUser}));
+      document.getElementById("login").classList.remove("active");
+      document.getElementById("menu").style.display="block";
+      showPage("dashboard");
+    }else{
+      alert("ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
+    }
+  }
+
+  function logout(){
+    currentUser = null;
+    localStorage.removeItem("currentUser");
+    document.getElementById("menu").style.display="none";
+    hideAll();
+    document.getElementById("login").classList.add("active");
+  }
+
+  // แสดง/ซ่อนหน้า
+  function hideAll(){
+    document.querySelectorAll("section").forEach(s=>s.classList.remove("active"));
+  }
+  function showPage(id){
+    hideAll();
+    document.getElementById(id).classList.add("active");
+    if(id==="rooms") loadRooms();
+    if(id==="dashboard") loadSummary();
+    if(id==="settings") loadSettings();
+  }
+
+  // จัดการห้อง
+  function loadRooms(){
+    const list = document.getElementById("roomList");
+    list.innerHTML="";
+    const rooms = JSON.parse(localStorage.getItem("rooms")) || [];
+    let filtered = rooms;
+    if(currentUser.role==="user"){
+      filtered = rooms.filter(r=>r.number===currentUser.room);
+      document.getElementById("roomForm").style.display="none";
+    }else{
+      document.getElementById("roomForm").style.display="block";
+    }
+    filtered.forEach((r,i)=>{
+      const card = document.createElement("div");
+      card.className="card";
+      card.innerHTML = `
+        <b>ห้อง ${r.number}</b><br>
+        ผู้เช่า: ${r.tenant}<br>
+        น้ำ: ${r.water} ยูนิต | ไฟ: ${r.electric} ยูนิต<br>
+        <b>รวม: ${calcBill(r)} บาท</b><br>
+        ${currentUser.role==="admin" ? `<button class="danger" onclick="deleteRoom(${i})">ลบ</button>`:""}
+      `;
+      list.appendChild(card);
+    });
+  }
+
+  function addRoom(){
+    const number = document.getElementById("roomNumber").value;
+    const tenant = document.getElementById("tenantName").value;
+    const water = parseFloat(document.getElementById("water").value) || 0;
+    const electric = parseFloat(document.getElementById("electric").value) || 0;
+    if(!number || !tenant){ alert("กรอกข้อมูลให้ครบ"); return; }
+    const rooms = JSON.parse(localStorage.getItem("rooms")) || [];
+    rooms.push({number, tenant, water, electric});
+    localStorage.setItem("rooms", JSON.stringify(rooms));
+    loadRooms();
+  }
+
+  function deleteRoom(i){
+    const rooms = JSON.parse(localStorage.getItem("rooms")) || [];
+    rooms.splice(i,1);
+    localStorage.setItem("rooms", JSON.stringify(rooms));
+    loadRooms();
+  }
+
+  // สรุป Dashboard
+  function loadSummary(){
+    const rooms = JSON.parse(localStorage.getItem("rooms")) || [];
+    const sum = rooms.reduce((t,r)=>t+calcBill(r),0);
+    document.getElementById("summary").innerHTML=`
+      มีทั้งหมด ${rooms.length} ห้อง <br>
+      รวมค่าใช้จ่ายทั้งหมด: ${sum} บาท
+    `;
+  }
+
+  // Settings
+  function loadSettings(){
+    const s = JSON.parse(localStorage.getItem("settings")) || {water:20,electric:5};
+    document.getElementById("rateWater").value=s.water;
+    document.getElementById("rateElectric").value=s.electric;
+  }
+  function saveSettings(){
+    const s = {
+      water: parseFloat(document.getElementById("rateWater").value)||0,
+      electric: parseFloat(document.getElementById("rateElectric").value)||0
+    };
+    localStorage.setItem("settings", JSON.stringify(s));
+    alert("บันทึกเรียบร้อย");
+  }
+
+  // คำนวณบิล
+  function calcBill(r){
+    const s = JSON.parse(localStorage.getItem("settings")) || {water:20,electric:5};
+    return (r.water*s.water)+(r.electric*s.electric);
+  }
+
+  // โหลดสถานะถ้าเคยล็อกอิน
+  window.onload=()=>{
+    const saved = localStorage.getItem("currentUser");
+    if(saved){
+      currentUser = JSON.parse(saved);
+      document.getElementById("login").classList.remove("active");
+      document.getElementById("menu").style.display="block";
+      showPage("dashboard");
+    }
+  };
+</script>
+
+</body>
+</html>
